@@ -1,15 +1,15 @@
 --!nonstrict
 --[[
-	Kbar 1.6 — a client-side notch bar for Roblox.
+	Kbar 1.6.1 — a client-side notch bar for Roblox.
 
 	-- the ?t= is the cache buster: a plain URL can hand back the copy GitHub's CDN
 	-- cached before the last push, which is how a fresh execute starts an old bar
 	loadstring(game:HttpGet("https://raw.githubusercontent.com/Kttyz/Kbar/main/Kbar.lua?t=" .. os.time()))()
 
 	Top centre, flush with the screen edge:
-		Indev | 12:00 | 1.6        tag and version come from Ver.txt
+		Indev | 12:00 | 1.6.1      tag and version come from Ver.txt
 		the tray, four across: FPS Display, KHub, Free Camera, Ping Display,
-		                       Load Inf Yield, two blank cells, Click 2 MEOW!
+		                       Dash!, Load Inf Yield, one blank cell, Click 2 MEOW!
 		the arrow, inside the box, bottom right of whatever is showing
 	The line is one label at one size, filling the row with TextXAlignment.Center,
 	so Roblox centres the run itself; the shut notch is cut from its TextBounds plus
@@ -36,7 +36,7 @@
 	the notes run long. Update drops this copy and runs the file at updateUrl; Deny
 	keeps this copy for the rest of the game and the prompt never returns.
 
-	Chat commands, prefix k-: k-hop, k-slist, k-alog, k-fc, k-iy, k-hub.
+	Chat commands, prefix k-: k-hop, k-slist, k-alog, k-fc, k-iy, k-hub, k-dash.
 	Type one in the chat box and it runs.
 
 	_g.Kbar.notify(title, body) shows a notification, _g.Kbar.destroy() unloads.
@@ -107,9 +107,9 @@ local CONFIG = {
 
 	-- what this file is. Ver.txt is compared against it, and a newer number
 	-- there is what puts the update prompt on screen
-	runningVersion = "1.6",
+	runningVersion = "1.6.1",
 	-- shown until Ver.txt answers; never a placeholder
-	versionFallback = "1.6",
+	versionFallback = "1.6.1",
 	updateUrl = "https://raw.githubusercontent.com/Kttyz/Kbar/refs/heads/main/Kbar.lua",
 	-- the tray fades like the K strip does, so nothing pops in at the end
 	trayFadeIn = 0.16,
@@ -143,6 +143,7 @@ local CONFIG = {
 		khub = "https://raw.githubusercontent.com/Kttyz/Scripts/main/KHub.lua",
 		infyield = "https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source",
 		alogger = "https://raw.githubusercontent.com/Kttyz/Scripts/main/Alogger.lua",
+		dash = "https://raw.githubusercontent.com/Kttyz/Scripts/main/dash.lua",
 	},
 
 	colour = {
@@ -168,10 +169,10 @@ local TRAY = {
 	{ id = "khub", label = "KHub" },
 	{ id = "freecam", label = "Free\nCamera" },
 	{ id = "ping", label = "Ping\nDisplay" },
+	{ id = "dash", label = "Dash!" },
 	{ id = "infyield", label = "Load\nInf Yield" },
-	-- two cells kept in the grid for whatever comes next; blank until then
+	-- one cell kept in the grid for whatever comes next; blank until then
 	{ id = "blank1", label = "" },
-	{ id = "blank2", label = "" },
 	{ id = "meow", label = "Click 2\nMEOW!" },
 }
 
@@ -2737,6 +2738,9 @@ end
 handlers.khub = function()
 	runScript("KHub", CONFIG.scripts.khub)
 end
+handlers.dash = function()
+	runScript("Dash", CONFIG.scripts.dash)
+end
 handlers.infyield = function()
 	runScript("Inf Yield", CONFIG.scripts.infyield)
 end
@@ -2759,6 +2763,7 @@ local COMMANDS = {
 	["k-fc"] = { title = "Free Camera", run = handlers.freecam },
 	["k-iy"] = { title = "Inf Yield", run = handlers.infyield },
 	["k-hub"] = { title = "KHub", run = handlers.khub },
+	["k-dash"] = { title = "Dash", run = handlers.dash },
 }
 
 local lastCommand = nil
@@ -3220,7 +3225,7 @@ local function refreshVersion()
 		-- a version is digits, an optional dot, digits, and an optional build letter,
 		-- so 1.3b is a version and 1.3 is too. Anything else in that line is noise,
 		-- not a number to print, so it is dropped rather than shown.
-		if version and not string.match(version, "^%d+%.?%d*%a?$") then
+		if version and not string.match(version, "^%d[%d%.]*%a?$") then
 			version = nil
 		end
 		-- a tag from the file is drawn inside the notch, so it is capped: a long one

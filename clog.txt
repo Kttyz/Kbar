@@ -1,15 +1,10 @@
-# Kbar v1.6
+# Kbar v1.6.1
 
 [added]
 
-[+] friend row turns into Remove Friend once they are on your friends list, and back if they are not
-[+] Examine Avatar opens Roblox's own avatar inspect menu
-[+] Report Abuse opens Roblox's report menu with that player already picked
-[+] SLIST on the K strip lists the public servers with player count, ping and location when the API gives one, and a click joins that server
-[+] KHub takes the LSSR SW slot, with two blank cells kept in the tray
-[+] Roblox's own health bar and player list are kept switched off
+[+] Dash! box in the tray runs dash.lua from Kttyz/Scripts
+[+] k-dash chat command
 
 [removed]
 
-[-] LSSR SW and Anim Changer from the tray
-[-] Exit and Placeholder from the K strip (Exit is now SLIST)
+[/] nothing removed
