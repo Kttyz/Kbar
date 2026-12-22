@@ -1,15 +1,15 @@
 --!nonstrict
 --[[
-	Kbar 1.5 — a client-side notch bar for Roblox.
+	Kbar 1.6 — a client-side notch bar for Roblox.
 
 	-- the ?t= is the cache buster: a plain URL can hand back the copy GitHub's CDN
 	-- cached before the last push, which is how a fresh execute starts an old bar
 	loadstring(game:HttpGet("https://raw.githubusercontent.com/Kttyz/Kbar/main/Kbar.lua?t=" .. os.time()))()
 
 	Top centre, flush with the screen edge:
-		Indev | 12:00 | 1.5        tag and version come from Ver.txt
-		the tray, four across: FPS Display, LSSR SW, Free Camera, Ping Display,
-		                       Load Inf Yield, KHub, Anim Changer, Click 2 MEOW!
+		Indev | 12:00 | 1.6        tag and version come from Ver.txt
+		the tray, four across: FPS Display, KHub, Free Camera, Ping Display,
+		                       Load Inf Yield, two blank cells, Click 2 MEOW!
 		the arrow, inside the box, bottom right of whatever is showing
 	The line is one label at one size, filling the row with TextXAlignment.Center,
 	so Roblox centres the run itself; the shut notch is cut from its TextBounds plus
@@ -20,8 +20,12 @@
 	Tab, or the orb, opens K-Playerlist: the people in the server, the game's own
 	leaderstats down the right hand columns when it keeps them (the first as a bare
 	value, the second with its own name in front of it), and a row that opens
-	Friend request / Examine Avatar / Block / Report Abuse. Roblox's own list is off.
-	The K strip slides out to the left of the K button: ALOG, SHOP, Exit, Placeholder.
+	Friend request (Remove Friend once they are on your friends list) / Examine Avatar /
+	Block / Report Abuse (Roblox's own report menu, with the person already picked).
+	Roblox's own list is off.
+	The K strip slides out to the left of the K button: ALOG, SHOP, SLIST. SLIST opens a
+	list of the place's public servers with head count, ping and location where the API
+	gives one; clicking a row joins that server.
 	It slides out empty, fades its labels in only once it is fully open, and on the
 	way back it fades them out fast before the strip itself closes.
 	The notch's own tray fades the same way, in behind the opening and out fast
@@ -32,7 +36,7 @@
 	the notes run long. Update drops this copy and runs the file at updateUrl; Deny
 	keeps this copy for the rest of the game and the prompt never returns.
 
-	Chat commands, prefix k-: k-hop, k-alog, k-lssrsw, k-fc, k-iy, k-anim, k-hub.
+	Chat commands, prefix k-: k-hop, k-slist, k-alog, k-fc, k-iy, k-hub.
 	Type one in the chat box and it runs.
 
 	_g.Kbar.notify(title, body) shows a notification, _g.Kbar.destroy() unloads.
@@ -45,6 +49,10 @@ local CONFIG = {
 	clogUrl = "https://raw.githubusercontent.com/Kttyz/Kbar/refs/heads/main/clog.txt",
 	verRefresh = 60,
 	statRefresh = 0.5,
+	-- how often the friend row re-asks whether a pending request has been accepted
+	friendRefresh = 1,
+	-- how often Roblox's own health bar and player list are switched off again
+	coreGuiRefresh = 0.5,
 
 	startOpen = false,
 
@@ -99,9 +107,9 @@ local CONFIG = {
 
 	-- what this file is. Ver.txt is compared against it, and a newer number
 	-- there is what puts the update prompt on screen
-	runningVersion = "1.5",
+	runningVersion = "1.6",
 	-- shown until Ver.txt answers; never a placeholder
-	versionFallback = "1.5",
+	versionFallback = "1.6",
 	updateUrl = "https://raw.githubusercontent.com/Kttyz/Kbar/refs/heads/main/Kbar.lua",
 	-- the tray fades like the K strip does, so nothing pops in at the end
 	trayFadeIn = 0.16,
@@ -122,7 +130,7 @@ local CONFIG = {
 	-- the gap between the pieces of that line, and the margin the shut notch keeps
 	infoGap = 6,
 	infoPad = 18,
-	-- the mini bar: the K itself and the four labels beside it
+	-- the mini bar: the K itself and the labels beside it
 	keyTextSize = 20,
 	stripTextSize = 14,
 	strokeThickness = 2,
@@ -131,10 +139,8 @@ local CONFIG = {
 	clickSound = "rbxassetid://12221976", -- KHub's click sound
 
 	scripts = {
-		lssr = "https://raw.githubusercontent.com/Kttyz/Scripts/main/LSSR%20Staff%20Watch.lua",
 		freecam = "https://raw.githubusercontent.com/Kttyz/Scripts/main/freecam.lua",
 		khub = "https://raw.githubusercontent.com/Kttyz/Scripts/main/KHub.lua",
-		anim = "https://raw.githubusercontent.com/Kttyz/Scripts/main/animations.lua",
 		infyield = "https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source",
 		alogger = "https://raw.githubusercontent.com/Kttyz/Scripts/main/Alogger.lua",
 	},
@@ -159,12 +165,13 @@ local CONFIG = {
 -- eight of them, four across, two rows
 local TRAY = {
 	{ id = "fps", label = "FPS\nDisplay" },
-	{ id = "lssr", label = "LSSR\nSW" },
+	{ id = "khub", label = "KHub" },
 	{ id = "freecam", label = "Free\nCamera" },
 	{ id = "ping", label = "Ping\nDisplay" },
 	{ id = "infyield", label = "Load\nInf Yield" },
-	{ id = "khub", label = "KHub" },
-	{ id = "anim", label = "Anim\nChanger" },
+	-- two cells kept in the grid for whatever comes next; blank until then
+	{ id = "blank1", label = "" },
+	{ id = "blank2", label = "" },
 	{ id = "meow", label = "Click 2\nMEOW!" },
 }
 
@@ -1159,8 +1166,17 @@ corner(shoulders, 4)
 -- health follows the local character, and rebinds on respawn
 local healthConnection = nil
 
--- Roblox's own health bar, off: this gui draws one instead
+-- Roblox's own health bar, off: this gui draws one instead. It is asked again while the
+-- bar is loaded rather than once at startup: the CoreScripts can ignore the call while
+-- they are still coming up, and a respawn or the game itself can switch the bar back on.
 local function hideCoreHealth()
+	local enabled = true
+	pcall(function()
+		enabled = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Health)
+	end)
+	if enabled == false then
+		return
+	end
 	pcall(function()
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false)
 	end)
@@ -1182,6 +1198,10 @@ local function bindHealth(character)
 	if CONFIG.hideDefaultHealth then
 		pcall(function()
 			humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		end)
+		-- zero distance hides the bar over their head as well as the corner one
+		pcall(function()
+			humanoid.HealthDisplayDistance = 0
 		end)
 	end
 	local function update()
@@ -1214,17 +1234,15 @@ end))
 local STRIP = {
 	{ id = "alog", text = "ALOG" },
 	{ id = "hop", text = "SHOP" },
-	{ id = "exit", text = "Exit" },
-	{ id = "placeholder", text = "Placeholder" },
+	{ id = "slist", text = "SLIST" },
 }
 
 -- closed, the pill is the K alone; open, it is the K plus every button
 local stripClosedWidth = CONFIG.menuStripPadding * 2 + CONFIG.menuStripKey
 
 -- A button is as wide as its own word needs, never narrower than the base width: a
--- one-word label like Placeholder is longer than the three-letter ones beside it, and
--- squeezing it into the same 62px would push the word out over its neighbour. Roboto
--- Mono bold at 14 is a shade under 8.4px a character.
+-- longer word is not squeezed into the same 62px, which would push it out over its
+-- neighbour. Roboto Mono bold at 14 is a shade under 8.4px a character.
 local function stripWidthFor(text)
 	return math.max(CONFIG.menuStripButton, math.ceil(#text * 8.4) + 12)
 end
@@ -1238,8 +1256,8 @@ end
 
 -- where a button sits, measured from the pill's right edge at the open width. That
 -- number never changes: the right edge is pinned, so growing the pill leftward
--- uncovers the buttons where they already are. A list layout would re-place all
--- four of them every frame the width moved, which is the squirming this removes.
+-- uncovers the buttons where they already are. A list layout would re-place every
+-- one of them every frame the width moved, which is the squirming this removes.
 local function buttonOffsetFromRight(index)
 	local offset = CONFIG.menuStripPadding
 	for other = index + 1, #STRIP do
@@ -1543,59 +1561,6 @@ local function runScript(name, url)
 	end)
 end
 
--- server hop, the method Infinite Yield uses
-local function serverHop()
-	notify("SHOP", "Switching servers")
-	task.spawn(function()
-		local ok, err = pcall(function()
-			local servers = {}
-			local raw = fetch(
-				"https://games.roblox.com/v1/games/"
-					.. tostring(game.PlaceId)
-					.. "/servers/Public?sortOrder=Desc&limit=100&excludeFullGames=true"
-			)
-			local body = HttpService:JSONDecode(raw)
-			if body and body.data then
-				for _, entry in next, body.data do
-					if
-						type(entry) == "table"
-						and tonumber(entry.playing)
-						and tonumber(entry.maxPlayers)
-						and entry.playing < entry.maxPlayers
-						and entry.id ~= game.JobId
-					then
-						table.insert(servers, entry.id)
-					end
-				end
-			end
-			if #servers > 0 then
-				TeleportService:TeleportToPlaceInstance(game.PlaceId, servers[math.random(1, #servers)], player)
-				return
-			end
-			notify("SHOP", "No server found. Try again later.")
-		end)
-		if not ok then
-			warn("[Kbar] server hop: " .. tostring(err))
-			notify("SHOP", "No server found. Try again later.")
-		end
-	end)
-end
-
--- leave the game, back to the app's home screen
-local function leaveGame()
-	notify("Exit", "Bye")
-	task.delay(0.7, function()
-		local ok = pcall(function()
-			game:Shutdown()
-		end)
-		if not ok then
-			pcall(function()
-				player:Kick("Bye")
-			end)
-		end
-	end)
-end
-
 ----------------------------------------------------------------------
 -- K-Playerlist
 ----------------------------------------------------------------------
@@ -1776,7 +1741,6 @@ local PLAYER_ACTIONS = {
 	{ id = "block", label = "Block" },
 	{ id = "report", label = "Report Abuse" },
 }
-
 local playerMenu = nil
 local playerMenuTarget = nil
 
@@ -1813,6 +1777,98 @@ end
 
 local function openPlayerMenu(target, row)
 	closePlayerMenu()
+	-- the friend row's two faces: Remove Friend once the local player and this person
+	-- are really friends, Friend request until then (a request nobody accepted stays
+	-- that way). GetFriendStatus is the question the core player list itself asks; it
+	-- yields, so it only ever runs in a task. The IsFriendsWith pair is the fallback
+	-- for a client that does not carry it.
+	local function isFriendNow()
+		local ok, status = pcall(function()
+			return player:GetFriendStatus(target)
+		end)
+		if ok and status ~= nil then
+			return status == Enum.FriendStatus.Friend
+		end
+		local okFriends, answer = pcall(function()
+			if typeof(player.IsFriendsWithAsync) == "function" then
+				return player:IsFriendsWithAsync(target.UserId)
+			end
+			return player:IsFriendsWith(target.UserId)
+		end)
+		return okFriends and answer == true
+	end
+
+	-- the friend row follows the friendship: it reads Remove Friend only once the two
+	-- of them really are friends, so a request that was sent but never accepted leaves
+	-- it on Friend request. Checked when the menu opens and then on a slow timer, so an
+	-- acceptance that lands while the menu is still up turns the row over by itself.
+	local function watchFriendButton(button, menu)
+		task.spawn(function()
+			while playerMenu == menu and button.Parent do
+				local friend = isFriendNow()
+				if playerMenu ~= menu or not button.Parent then
+					return
+				end
+				button.Text = friend and "Remove Friend" or "Friend request"
+				task.wait(CONFIG.friendRefresh)
+			end
+		end)
+	end
+
+	-- Examine Avatar is Roblox's own avatar inspect menu, the one the core player list
+	-- opens: GuiService owns it, and it shows the player's whole avatar rather than a
+	-- bigger drawing of their face.
+	local function examineAvatar()
+		local ok = pcall(function()
+			pcall(function()
+				GuiService:CloseInspectMenu()
+			end)
+			GuiService:InspectPlayerFromUserId(target.UserId)
+		end)
+		if not ok then
+			notify("K-Playerlist", "Examine Avatar is not available here", nil, true)
+		end
+	end
+
+	-- Roblox has no StarterGui prompt for the report form: the real Report Abuse menu
+	-- is part of the client's own RobloxGui modules. Reaching that module through
+	-- CoreGui is what opens the genuine report dialog with this player already picked.
+	local function reportPlayer()
+		local ok, opened = pcall(function()
+			local roots = {}
+			local okCore, core = pcall(function()
+				return game:GetService("CoreGui")
+			end)
+			if okCore and core then
+				table.insert(roots, core)
+			end
+			-- executors that hide CoreGui hand it back through gethui instead
+			if typeof(gethui) == "function" then
+				local okHui, hui = pcall(gethui)
+				if okHui and hui then
+					table.insert(roots, hui)
+				end
+			end
+			for _, root in ipairs(roots) do
+				local robloxGui = root:FindFirstChild("RobloxGui")
+				local modules = robloxGui and robloxGui:FindFirstChild("Modules")
+				local dialog = modules and modules:FindFirstChild("TrustAndSafety")
+				if dialog then
+					local trustAndSafety = require(dialog)
+					if typeof(trustAndSafety) == "table" and typeof(trustAndSafety.openReportDialogForPlayer) == "function" then
+						trustAndSafety.openReportDialogForPlayer(target, "KbarPlayerlist")
+						return true
+					end
+				end
+			end
+			return false
+		end)
+		if not ok or not opened then
+			warn("[Kbar] report menu unavailable: " .. tostring(opened))
+			notify("K-Playerlist", "Report Abuse is not available here", nil, true)
+		end
+	end
+
 	local anchorPoint = absolutePoint(gui)
 	local rowPoint = absolutePoint(row)
 	local menu = panelled(make("Frame", {
@@ -1881,6 +1937,7 @@ local function openPlayerMenu(target, row)
 		end
 	end)
 
+	local friendButton = nil
 	for index, action in ipairs(PLAYER_ACTIONS) do
 		local button = make("TextButton", {
 			Name = action.id,
@@ -1908,27 +1965,46 @@ local function openPlayerMenu(target, row)
 		button.MouseLeave:Connect(function()
 			button.BackgroundTransparency = 1
 		end)
+		if action.id == "friend" then
+			friendButton = button
+		end
+
 		button.Activated:Connect(function()
-			if action.id == "examine" then
-				task.spawn(function()
-					local image = avatarImage(target, Enum.ThumbnailType.AvatarBust, Enum.ThumbnailSize.Size420x420)
-					if image and avatar.Parent then
-						avatar.Image = image
-					end
+			if action.id == "friend" then
+				-- read the live relationship rather than trusting the label, which can
+				-- lag a moment behind an acceptance
+				local core = isFriendNow() and "PromptUnfriend" or "PromptSendFriendRequest"
+				local ok = pcall(function()
+					StarterGui:SetCore(core, target)
 				end)
+				if not ok then
+					notify("K-Playerlist", action.label .. " is not available here", nil, true)
+				end
+				-- the menu stays up so the row can turn into Remove Friend the moment the
+				-- other person accept; the watcher opened with the menu keeps checking
 				return
 			end
-			local core = action.id == "friend" and "PromptSendFriendRequest"
-				or action.id == "block" and "PromptBlockPlayer"
-				or "PromptReportPlayer"
+			if action.id == "examine" then
+				examineAvatar()
+				closePlayerMenu()
+				return
+			end
+			if action.id == "report" then
+				reportPlayer()
+				closePlayerMenu()
+				return
+			end
 			local ok = pcall(function()
-				StarterGui:SetCore(core, target)
+				StarterGui:SetCore("PromptBlockPlayer", target)
 			end)
 			if not ok then
 				notify("K-Playerlist", action.label .. " is not available here", nil, true)
 			end
 			closePlayerMenu()
 		end)
+	end
+	if friendButton then
+		watchFriendButton(friendButton, menu)
 	end
 end
 
@@ -2214,8 +2290,16 @@ local function playerOffscreen()
 	return UDim2.new(1, -CONFIG.orbMargin + plWidth() + 12, 0, playerListHome.Y.Offset)
 end
 
+-- set once the SLIST panel below exists: opening the player list folds the server
+-- list away, so the two panels never sit on top of each other
+local setServerListOpen
+local serverListPanel
+
 local function setPlayerListOpen(open)
 	open = not not open
+	if open and setServerListOpen then
+		setServerListOpen(false)
+	end
 	playerSlideToken += 1
 	local token = playerSlideToken
 	if open then
@@ -2241,6 +2325,13 @@ end
 -- Roblox's own list off, ours on. The core call has to be repeated after a respawn,
 -- the same way the health bar is.
 local function hideCorePlayerList()
+	local enabled = true
+	pcall(function()
+		enabled = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
+	end)
+	if enabled == false then
+		return
+	end
 	pcall(function()
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 	end)
@@ -2249,6 +2340,17 @@ hideCorePlayerList()
 track(player.CharacterAdded:Connect(function()
 	task.delay(1, hideCorePlayerList)
 end))
+
+-- Roblox puts its own health bar and player list back whenever it feels like it: on a
+-- respawn, when a game touches the CoreGui, or after the first call was ignored. Both
+-- are switched off again on a slow timer, for as long as this bar is loaded.
+task.spawn(function()
+	while gui.Parent do
+		hideCoreHealth()
+		hideCorePlayerList()
+		task.wait(CONFIG.coreGuiRefresh)
+	end
+end)
 
 pcall(function()
 	track(Players.PlayerAdded:Connect(function()
@@ -2262,6 +2364,342 @@ pcall(function()
 		end
 	end))
 end)
+
+----------------------------------------------------------------------
+-- SLIST: the public servers of this place
+----------------------------------------------------------------------
+
+do
+	-- Public servers of this place, as the Roblox games API answers them: each entry is
+	-- a job id, its head count, its ping in ms, and a location field only when the API
+	-- happens to carry one (it does not today, so the column reads "—" until it does).
+	local joinedServers = {}
+
+	local function trimJobId(value)
+		if typeof(value) ~= "string" then
+			return ""
+		end
+		return string.lower(string.match(value, "^%s*(.-)%s*$") or "")
+	end
+
+	local function currentJobId()
+		local ok, id = pcall(function()
+			return game.JobId
+		end)
+		if not ok then
+			return ""
+		end
+		return trimJobId(id)
+	end
+
+	local function fetchServers()
+		local raw = fetch(
+			"https://games.roblox.com/v1/games/"
+				.. tostring(game.PlaceId)
+				.. "/servers/Public?sortOrder=Desc&limit=100&excludeFullGames=true"
+		)
+		local body = HttpService:JSONDecode(raw)
+		local servers = {}
+		if type(body) == "table" and type(body.data) == "table" then
+			for _, entry in ipairs(body.data) do
+				if type(entry) == "table" and type(entry.id) == "string" and entry.id ~= "" then
+					local place = entry.location or entry.region or entry.dataCenter or entry.datacenter
+					table.insert(servers, {
+						id = entry.id,
+						playing = tonumber(entry.playing) or 0,
+						maxPlayers = tonumber(entry.maxPlayers) or 0,
+						ping = tonumber(entry.ping),
+						location = type(place) == "string" and place ~= "" and place or nil,
+					})
+				end
+			end
+		end
+		return servers
+	end
+
+	local function joinServer(serverId)
+		joinedServers[trimJobId(serverId)] = true
+		TeleportService:TeleportToPlaceInstance(game.PlaceId, serverId, player)
+	end
+
+	-- server hop, the method Infinite Yield uses. The server this player is already in is
+	-- never a candidate: the public list can hand it back like any other, and a hop that
+	-- lands in the room it started from is no hop at all.
+	local function serverHop()
+		notify("SHOP", "Switching servers")
+		task.spawn(function()
+			local ok, err = pcall(function()
+				local jobId = currentJobId()
+				local candidates = {}
+				for _, server in ipairs(fetchServers()) do
+					local id = trimJobId(server.id)
+					local joinable = server.maxPlayers <= 0 or server.playing < server.maxPlayers
+					if id ~= "" and id ~= jobId and not joinedServers[id] and joinable then
+						table.insert(candidates, server.id)
+					end
+				end
+				if #candidates > 0 then
+					joinServer(candidates[math.random(1, #candidates)])
+					return
+				end
+				notify("SHOP", "No server found. Try again later.")
+			end)
+			if not ok then
+				warn("[Kbar] server hop: " .. tostring(err))
+				notify("SHOP", "No server found. Try again later.")
+			end
+		end)
+	end
+
+local SLIST_WIDTH = 320
+local SLIST_TITLE_HEIGHT = 24
+local SLIST_STATUS_HEIGHT = 20
+local SLIST_ROW_HEIGHT = 30
+local SLIST_GAP = 4
+local SLIST_PAD = 8
+local SLIST_VISIBLE_ROWS = 8
+
+serverListPanel = panelled(make("Frame", {
+	Name = "ServerList",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = playerListHome,
+	Size = UDim2.fromOffset(
+		SLIST_WIDTH,
+		SLIST_TITLE_HEIGHT + SLIST_STATUS_HEIGHT + SLIST_VISIBLE_ROWS * (SLIST_ROW_HEIGHT + SLIST_GAP) - SLIST_GAP + SLIST_PAD
+	),
+	BackgroundColor3 = CONFIG.colour.background,
+	ClipsDescendants = true,
+	Visible = false,
+	ZIndex = 12,
+}), 0)
+corner(serverListPanel, 10)
+stroke(serverListPanel, CONFIG.colour.edge, CONFIG.strokeThickness, 0.25)
+serverListPanel.Parent = gui
+
+local serverListTitle = make("Frame", {
+	Name = "TitlePlate",
+	Size = UDim2.new(1, 0, 0, SLIST_TITLE_HEIGHT),
+	BackgroundColor3 = CONFIG.colour.backgroundTop,
+	BorderSizePixel = 0,
+	ZIndex = 13,
+}, serverListPanel)
+corner(serverListTitle, 10)
+
+label(serverListTitle, {
+	Name = "Title",
+	Text = "SLIST",
+	TextSize = 13,
+	TextColor3 = CONFIG.colour.red,
+	Size = UDim2.new(1, 0, 1, 0),
+	ZIndex = 14,
+})
+
+local serverListRefresh = make("TextButton", {
+	Name = "Refresh",
+	Text = "Refresh",
+	Font = CONFIG.font,
+	TextSize = 11,
+	TextColor3 = CONFIG.colour.text,
+	AutoButtonColor = false,
+	BackgroundColor3 = CONFIG.colour.buttonFill,
+	BackgroundTransparency = 0.94,
+	BorderSizePixel = 0,
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -6, 0.5, 0),
+	Size = UDim2.fromOffset(58, SLIST_TITLE_HEIGHT - 8),
+	ZIndex = 15,
+}, serverListTitle)
+corner(serverListRefresh, 5)
+local serverListRefreshStroke = stroke(serverListRefresh, CONFIG.colour.edge, 2, 0.4)
+
+local serverListStatus = label(serverListPanel, {
+	Name = "Status",
+	Text = "",
+	TextSize = 11,
+	TextColor3 = CONFIG.colour.dim,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Position = UDim2.fromOffset(SLIST_PAD + 2, SLIST_TITLE_HEIGHT),
+	Size = UDim2.new(1, -(SLIST_PAD * 2 + 2), 0, SLIST_STATUS_HEIGHT),
+	ZIndex = 14,
+})
+
+-- the rows: player count, ping, and where the server is when the API says so
+local serverListScroller = make("ScrollingFrame", {
+	Name = "Servers",
+	Position = UDim2.fromOffset(SLIST_PAD, SLIST_TITLE_HEIGHT + SLIST_STATUS_HEIGHT),
+	Size = UDim2.new(1, -SLIST_PAD * 2, 1, -(SLIST_TITLE_HEIGHT + SLIST_STATUS_HEIGHT + SLIST_PAD)),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 3,
+	ScrollBarImageColor3 = CONFIG.colour.edge,
+	ScrollBarImageTransparency = 0.4,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ZIndex = 13,
+}, serverListPanel)
+
+make("UIListLayout", {
+	Padding = UDim.new(0, SLIST_GAP),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, serverListScroller)
+
+local serverListToken = 0
+
+local function clearServerRows()
+	for _, child in ipairs(serverListScroller:GetChildren()) do
+		if child.ClassName == "TextButton" then
+			child:Destroy()
+		end
+	end
+end
+
+local function pingText(reading)
+	if typeof(reading) == "number" and reading == reading then
+		return tostring(math.floor(reading + 0.5)) .. " ms"
+	end
+	return "—"
+end
+
+local function addServerRow(server, order)
+	local row = make("TextButton", {
+		Name = "Server_" .. tostring(order),
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = CONFIG.colour.backgroundTop,
+		BackgroundTransparency = 0.55,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, SLIST_ROW_HEIGHT),
+		LayoutOrder = order,
+		ZIndex = 14,
+	}, serverListScroller)
+	corner(row, 6)
+	stroke(row, CONFIG.colour.edge, 2, 0.25)
+
+	label(row, {
+		Name = "Players",
+		Text = tostring(server.playing) .. "/" .. tostring(server.maxPlayers),
+		TextSize = 11,
+		TextColor3 = CONFIG.colour.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.fromOffset(56, SLIST_ROW_HEIGHT),
+		ZIndex = 15,
+	})
+	label(row, {
+		Name = "Ping",
+		Text = pingText(server.ping),
+		TextSize = 11,
+		TextColor3 = CONFIG.colour.dim,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(68, 0),
+		Size = UDim2.fromOffset(56, SLIST_ROW_HEIGHT),
+		ZIndex = 15,
+	})
+	label(row, {
+		Name = "Location",
+		Text = server.location or "—",
+		TextSize = 11,
+		TextColor3 = CONFIG.colour.dim,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(128, 0),
+		Size = UDim2.new(1, -136, 0, SLIST_ROW_HEIGHT),
+		ZIndex = 15,
+	})
+
+	-- these live and die with the row, so they are not tracked: destroying the row
+	-- disconnects them, and a refresh would otherwise stack one set per fetch
+	row.MouseEnter:Connect(function()
+		row.BackgroundTransparency = 0.35
+	end)
+	row.MouseLeave:Connect(function()
+		row.BackgroundTransparency = 0.55
+	end)
+	row.Activated:Connect(function()
+		notify("SLIST", "Joining server")
+		local ok = pcall(function()
+			joinServer(server.id)
+		end)
+		if not ok then
+			notify("SLIST", "Could not join that server")
+		end
+		setServerListOpen(false)
+	end)
+end
+
+local function refreshServerList()
+	serverListToken += 1
+	local token = serverListToken
+	clearServerRows()
+	serverListStatus.Text = "Loading servers..."
+	task.spawn(function()
+		local ok, servers = pcall(fetchServers)
+		if token ~= serverListToken or not serverListPanel.Visible then
+			return
+		end
+		if not ok then
+			warn("[Kbar] server list: " .. tostring(servers))
+			serverListStatus.Text = "Could not load servers"
+			return
+		end
+		local jobId = currentJobId()
+		local shown = 0
+		for _, server in ipairs(servers) do
+			local id = trimJobId(server.id)
+			-- the server this player is in is left off the list: every row can be joined
+			if id ~= "" and id ~= jobId then
+				shown += 1
+				addServerRow(server, shown)
+			end
+		end
+		if shown == 0 then
+			serverListStatus.Text = "No servers found"
+		else
+			serverListStatus.Text = tostring(shown) .. (shown == 1 and " server" or " servers")
+		end
+	end)
+end
+
+setServerListOpen = function(open)
+	open = not not open
+	if serverListPanel.Visible == open then
+		return
+	end
+	if open then
+		-- one panel at a time: the playerlist and SLIST share the same corner
+		if playerList.Visible then
+			setPlayerListOpen(false)
+		end
+		closePlayerMenu()
+		serverListPanel.Visible = true
+		refreshServerList()
+	else
+		serverListPanel.Visible = false
+		serverListToken += 1
+		clearServerRows()
+	end
+end
+
+local function toggleServerList()
+	setServerListOpen(not serverListPanel.Visible)
+end
+
+track(serverListRefresh.MouseEnter:Connect(function()
+	tween(serverListRefreshStroke, motionInfo(0.1), { Transparency = 0.2 })
+end))
+track(serverListRefresh.MouseLeave:Connect(function()
+	serverListRefreshStroke.Transparency = 0.4
+end))
+track(serverListRefresh.Activated:Connect(function()
+	refreshServerList()
+end))
+
+	handlers.hop = serverHop
+	handlers.slist = function()
+		toggleServerList()
+	end
+end
 
 -- the element column is a live counter in most games, so it is refreshed in place
 -- rather than through a rebuild, which would throw away every row's hover state
@@ -2293,17 +2731,11 @@ end
 handlers.ping = function()
 	setPingDisplay(not pingEnabled)
 end
-handlers.lssr = function()
-	runScript("LSSR SW", CONFIG.scripts.lssr)
-end
 handlers.freecam = function()
 	runScript("Free Camera", CONFIG.scripts.freecam)
 end
 handlers.khub = function()
 	runScript("KHub", CONFIG.scripts.khub)
-end
-handlers.anim = function()
-	runScript("Anim Changer", CONFIG.scripts.anim)
 end
 handlers.infyield = function()
 	runScript("Inf Yield", CONFIG.scripts.infyield)
@@ -2315,11 +2747,6 @@ end
 handlers.alog = function()
 	runScript("Audio Logger", CONFIG.scripts.alogger)
 end
-handlers.hop = serverHop
-handlers.exit = leaveGame
-handlers.placeholder = function()
-	notify("Placeholder", "Test Notify!")
-end
 
 ----------------------------------------------------------------------
 -- chat commands, k- prefix
@@ -2327,11 +2754,10 @@ end
 
 local COMMANDS = {
 	["k-hop"] = { title = "SHOP", run = handlers.hop },
+	["k-slist"] = { title = "SLIST", run = handlers.slist },
 	["k-alog"] = { title = "Audio Logger", run = handlers.alog },
-	["k-lssrsw"] = { title = "LSSR SW", run = handlers.lssr },
 	["k-fc"] = { title = "Free Camera", run = handlers.freecam },
 	["k-iy"] = { title = "Inf Yield", run = handlers.infyield },
-	["k-anim"] = { title = "Anim Changer", run = handlers.anim },
 	["k-hub"] = { title = "KHub", run = handlers.khub },
 }
 
@@ -2441,6 +2867,8 @@ track(UserInputService.InputBegan:Connect(function(input, processed)
 	elseif input.KeyCode == Enum.KeyCode.Escape then
 		if playerMenu then
 			closePlayerMenu()
+		elseif serverListPanel.Visible then
+			setServerListOpen(false)
 		elseif playerList.Visible then
 			setPlayerListOpen(false)
 		elseif menuOpen then
@@ -2868,6 +3296,8 @@ _G.Kbar = {
 	end,
 	playerList = setPlayerListOpen,
 	togglePlayerList = togglePlayerList,
+	serverList = setServerListOpen,
+	toggleServerList = handlers.slist,
 	destroy = function()
 		for _, connection in ipairs(connections) do
 			pcall(function()
@@ -2875,10 +3305,16 @@ _G.Kbar = {
 			end)
 		end
 		connections = {}
-		-- give Roblox's own list back, so unloading leaves the game as it was found
+		-- give Roblox's own list and health bar back, so unloading leaves the game as
+		-- it was found
 		pcall(function()
 			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true)
 		end)
+		if CONFIG.hideDefaultHealth then
+			pcall(function()
+				StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, true)
+			end)
+		end
 		if gui.Parent then
 			gui:Destroy()
 		end

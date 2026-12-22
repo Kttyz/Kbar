@@ -1,17 +1,15 @@
-# Kbar v1.5
+# Kbar v1.6
 
 [added]
 
-[+] update prompt shows these notes before you take the update
-[+] update prompt scrolls when the notes run long
-[+] health bar walks green to yellow to orange to red as health drops, and back as it heals
-[+] thicker border on the health bar, with the fill kept clear of it
-[+] white outline behind the red cross beside the health bar
-[+] K-Playerlist drags sideways or up and down, one at a time, never both
-[+] second leaderstat on a playerlist row, read as "Sparkles 7" so the column says what it is
-[+] bigger FPS and Ping numbers in shorter boxes
-[+] even spacing around the K button
+[+] friend row turns into Remove Friend once they are on your friends list, and back if they are not
+[+] Examine Avatar opens Roblox's own avatar inspect menu
+[+] Report Abuse opens Roblox's report menu with that player already picked
+[+] SLIST on the K strip lists the public servers with player count, ping and location when the API gives one, and a click joins that server
+[+] KHub takes the LSSR SW slot, with two blank cells kept in the tray
+[+] Roblox's own health bar and player list are kept switched off
 
 [removed]
 
-[-] the Notify button on the K strip, now called Placeholder
+[-] LSSR SW and Anim Changer from the tray
+[-] Exit and Placeholder from the K strip (Exit is now SLIST)
